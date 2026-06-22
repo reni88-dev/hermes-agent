@@ -16,6 +16,14 @@ LOG_FILE="${HERMES_HOME}/gateway.log"
 echo "[entrypoint] HERMES_HOME=${HERMES_HOME}"
 echo "[entrypoint] Timezone: $(date +%Z) ($(date))"
 
+# --- Install gc-provider plugin ---
+echo "[entrypoint] Installing gc-provider plugin..."
+if npx --yes gc-provider@latest gc-provider-install-hermes; then
+    echo "[entrypoint] gc-provider plugin berhasil diinstall."
+else
+    echo "[entrypoint] WARNING: Gagal install gc-provider plugin. Lanjut tanpa plugin."
+fi
+
 if [ -f "$CONFIG_FILE" ]; then
     echo "[entrypoint] Config ditemukan. Menjalankan hermes gateway..."
     echo "[entrypoint] Log: ${LOG_FILE}"
