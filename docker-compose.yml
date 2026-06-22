@@ -1,13 +1,15 @@
 # =============================================================================
-# docker-compose.yml — Hermes Agent (untuk testing lokal)
+# docker-compose.yml — Hermes Agent v0.17.0 (untuk testing lokal)
 # =============================================================================
 # Di Easypanel, gunakan Dockerfile langsung.
 # File ini untuk testing lokal sebelum deploy.
 #
 # Usage:
 #   docker compose up -d
-#   docker compose exec hermes hermes setup
-#   docker compose exec hermes hermes gateway run
+#   docker compose exec hermes hermes setup   # (pertama kali)
+#   docker compose restart hermes             # gateway otomatis jalan
+#
+# s6-overlay /init adalah PID 1 — JANGAN override entrypoint.
 # =============================================================================
 
 services:
@@ -18,6 +20,18 @@ services:
 
     environment:
       - TZ=Asia/Jakarta
+      # UID/GID mapping — sesuaikan dengan host user yang owns volume
+      # - HERMES_UID=1000
+      # - HERMES_GID=1000
+
+    # ports:
+      # Dashboard web UI (uncomment jika perlu akses dari host)
+      # PERINGATAN: Dashboard menyimpan API keys — jangan expose ke public
+      # tanpa auth. Gunakan SSH tunnel atau reverse proxy.
+      # - "3000:3000"
+      #
+      # Gateway API server (uncomment jika perlu)
+      # - "8080:8080"
 
     volumes:
       - hermes-data:/opt/data

@@ -1,45 +1,38 @@
 # =============================================================================
-# Hermes Agent — Easypanel Deployment (ARM64)
+# Hermes Agent v0.17.0 — Easypanel Deployment
 # =============================================================================
-# Menggunakan official multi-arch image (amd64 + arm64) dari NousResearch.
+# Base image: nousresearch/hermes-agent (pinned v2026.6.19 = v0.17.0)
+# Arsitektur: s6-overlay sebagai PID 1, supervises gateway + dashboard.
 #
 # Alur deploy di Easypanel:
-#   1. Deploy Dockerfile ini → container hidup & idle
-#   2. Buka terminal container di Easypanel
-#   3. Jalankan: hermes setup
-#   4. Setelah setup selesai, jalankan: hermes gateway run
-#      (atau restart container dengan CMD yang diubah)
+#   1. Deploy Dockerfile ini → container hidup dengan s6-overlay
+#   2. Jika config belum ada → buka terminal, jalankan: hermes setup
+#   3. Restart container → gateway + dashboard otomatis jalan
+#   4. gc-provider plugin otomatis diinstall setiap container start
+#
+# PENTING: JANGAN override ENTRYPOINT — s6-overlay /init harus jadi PID 1.
 # =============================================================================
 
-FROM nousresearch/hermes-agent:latest
+FROM nousresearch/hermes-agent:v2026.6.19
 
 # --- Timezone ---
 ENV TZ=Asia/Jakarta
 
-# --- Runtime environment ---
-ENV HERMES_HOME=/opt/data
-ENV PYTHONUNBUFFERED=1
-
-# Pastikan hermes binary dapat diakses dari PATH
-ENV PATH="/opt/hermes/bin:/opt/hermes/.venv/bin:${PATH}"
-
-# --- Text editors + Node.js (untuk npx gc-provider) ---
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends vim nano curl ca-certificates \
-    && curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - \
-    && apt-get install -y --no-install-recommends nodejs \
+# --- Text editors (vim/nano untuk convenience di terminal Easypanel) ---
+RUN apt-get update && apt-get install -y --no-install-recommends vim nano \
     && rm -rf /var/lib/apt/lists/*
+
+# --- gc-provider plugin install hook ---
+# Script ini dijalankan oleh s6-overlay cont-init.d saat container start.
+# Node.js + npx sudah bundled di base image (Node 22 LTS).
+COPY entrypoint.sh /etc/cont-init.d/50-gc-provider
+RUN chmod +x /etc/cont-init.d/50-gc-provider
 
 # --- Persistent data ---
 VOLUME ["/opt/data"]
-WORKDIR /opt/data
 
-# --- Entrypoint ---
-# Logika: jika config.yaml ada (setup sudah dijalankan) → start gateway.
-# Jika belum → container idle, tunggu 'hermes setup' via terminal.
-# Setelah setup selesai, restart container → gateway otomatis jalan.
-COPY entrypoint.sh /opt/hermes/entrypoint.sh
-RUN chmod +x /opt/hermes/entrypoint.sh
-
-ENTRYPOINT []
-CMD ["/opt/hermes/entrypoint.sh"]
+# Gunakan ENTRYPOINT + CMD default dari base image (s6-overlay /init).
+# s6-overlay akan menjalankan:
+#   1. cont-init.d hooks (termasuk 50-gc-provider kita)
+#   2. main-wrapper.sh → hermes gateway (jika config ada)
+# JANGAN tambahkan ENTRYPOINT [] atau CMD [] — biarkan default.

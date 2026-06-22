@@ -1,10 +1,15 @@
-# Hermes Agent — Easypanel Deployment (ARM64)
+# Hermes Agent v0.17.0 — Easypanel Deployment
 
-Deploy [Hermes Agent](https://github.com/NousResearch/hermes-agent) ke **Easypanel** pada arsitektur **ARM64**.
+Deploy [Hermes Agent v0.17.0](https://github.com/NousResearch/hermes-agent/releases/tag/v2026.6.19) ke **Easypanel** dengan **s6-overlay supervision**.
 
-## Cara Kerja
+## Arsitektur v0.17.0
 
-Container di-deploy dalam kondisi **idle** (tidak menjalankan service apapun). Semua konfigurasi dilakukan secara manual via terminal Easypanel.
+Container menggunakan **s6-overlay** sebagai PID 1 yang men-supervise semua service:
+- **Gateway** — Hermes gateway (Telegram, Discord, dll)
+- **Dashboard** — Web admin panel (port 3000)
+- **gc-provider plugin** — Otomatis diinstall saat container start
+
+> **Penting**: JANGAN override `ENTRYPOINT` di Easypanel — s6-overlay `/init` harus menjadi PID 1.
 
 ## Deploy ke Easypanel
 
@@ -22,12 +27,17 @@ Container di-deploy dalam kondisi **idle** (tidak menjalankan service apapun). S
 Sebelum atau sesudah deploy:
 
 - **Volumes**: Tambahkan mount `/opt/data` ke persistent volume
-- **Environment Variables** (opsional, bisa ditambahkan nanti):
+- **Environment Variables** (opsional):
   - `TZ` = `Asia/Jakarta` (sudah di-set di Dockerfile)
+  - `HERMES_UID` / `HERMES_GID` = UID/GID host user (opsional)
 
 ### 3. Deploy
 
-Klik **Deploy**. Container akan build dan berjalan dalam kondisi idle.
+Klik **Deploy**. Container akan:
+1. s6-overlay `/init` start sebagai PID 1
+2. `cont-init.d` hooks dijalankan (termasuk install gc-provider plugin)
+3. Jika config sudah ada → gateway + dashboard otomatis jalan
+4. Jika config belum ada → buka terminal untuk setup
 
 ### 4. Setup Hermes (Pertama Kali)
 
@@ -43,16 +53,10 @@ hermes setup
    - Memasukkan API key
    - Mengkonfigurasi messaging channel (Telegram, dll)
 
-### 5. Jalankan Gateway
+### 5. Restart Container
 
 Setelah setup selesai, **restart container** di Easypanel.
-Container akan otomatis mendeteksi config dan menjalankan gateway.
-
-> **Cara kerja auto-start:**
-> - Entrypoint mengecek apakah `/opt/data/config.yaml` ada
-> - Jika ada → `hermes gateway run` otomatis dijalankan
-> - Jika belum → container idle, menunggu `hermes setup`
-> - Setiap container restart → gateway otomatis jalan kembali
+Gateway dan dashboard akan otomatis jalan.
 
 ---
 
@@ -71,15 +75,27 @@ hermes chat -q "Hello!"
 # Ganti model/provider
 hermes model
 
-# Jalankan gateway (Telegram/Discord/dll)
-hermes gateway run
-
 # Cek status
 hermes doctor
+
+# Undo pesan terakhir
+/undo
 
 # Lihat bantuan
 hermes --help
 ```
+
+## Fitur Baru di v0.17.0
+
+- 🖥️ **Desktop app** yang lebih powerful (bisa connect ke gateway remote)
+- 📱 **iMessage** via Photon Spectrum (tanpa Mac relay)
+- 🤖 **Background subagents** — delegate tugas dan lanjut kerja
+- 🎨 **Image editing** — edit gambar, bukan hanya generate
+- ⏰ **Automation Blueprints** — schedule tanpa belajar cron
+- 🧠 **Memory upgrade** — atomic batch operations
+- 🔐 **Secure dashboard login** — OAuth + token auth
+- 📲 **WhatsApp Business Cloud API** — official adapter
+- 💬 **Rich text Telegram** — Bot API 10.1
 
 ## Persistent Data
 
@@ -94,8 +110,13 @@ Semua data Hermes disimpan di `/opt/data`:
 | `memories/` | Persistent memory |
 | `skills/` | Installed skills |
 
+## Plugin gc-provider
+
+Plugin `gc-provider` otomatis diinstall setiap kali container start via s6-overlay `cont-init.d` hook. Jika install gagal (misal: tidak ada internet), container tetap berjalan normal tanpa plugin.
+
 ## Referensi
 
 - [Hermes Agent GitHub](https://github.com/NousResearch/hermes-agent)
+- [v0.17.0 Release Notes](https://github.com/NousResearch/hermes-agent/releases/tag/v2026.6.19)
 - [Hermes Docker Guide](https://hermes.nousresearch.com/user-guide/docker)
 - [Easypanel Docs](https://easypanel.io/docs)
