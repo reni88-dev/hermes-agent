@@ -31,8 +31,15 @@ RUN chmod +x /etc/cont-init.d/50-gc-provider
 # --- Persistent data ---
 VOLUME ["/opt/data"]
 
-# Gunakan ENTRYPOINT + CMD default dari base image (s6-overlay /init).
-# s6-overlay akan menjalankan:
-#   1. cont-init.d hooks (termasuk 50-gc-provider kita)
-#   2. main-wrapper.sh → hermes gateway (jika config ada)
-# JANGAN tambahkan ENTRYPOINT [] atau CMD [] — biarkan default.
+# --- CMD: keep container alive for s6-overlay ---
+# ENTRYPOINT default dari base image = ["/init", "/opt/hermes/docker/main-wrapper.sh"]
+# main-wrapper.sh routing:
+#   - no args    → exec `hermes` (interactive CLI — GAGAL tanpa terminal!)
+#   - executable → exec langsung (sleep, bash, dll)
+#   - lainnya    → exec `hermes <args>` (subcommand passthrough)
+#
+# Kita pass "sleep infinity" sebagai CMD agar main-wrapper.sh mendeteksinya
+# sebagai executable dan menjalankannya sebagai keep-alive process.
+# Gateway + dashboard tetap jalan sebagai s6 supervised services, terpisah
+# dari CMD — jadi container hidup dan semua services berjalan.
+CMD ["sleep", "infinity"]
