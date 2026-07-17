@@ -1,40 +1,55 @@
 # =============================================================================
-# docker-compose.yml — Hermes Agent v0.17.0 (untuk testing lokal)
-# =============================================================================
-# Di Easypanel, gunakan Dockerfile langsung.
-# File ini untuk testing lokal sebelum deploy.
-#
-# Usage:
-#   docker compose up -d
-#   docker compose exec hermes hermes setup   # (pertama kali)
-#   docker compose restart hermes             # gateway otomatis jalan
-#
-# s6-overlay /init adalah PID 1 — JANGAN override entrypoint.
+# Local validation for Hermes Agent v0.18.2.
+# Easypanel should build the Dockerfile directly; do not override ENTRYPOINT.
 # =============================================================================
 
 services:
   hermes:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: hermes-agent-easypanel:v0.18.2
     container_name: hermes
     restart: unless-stopped
+    stop_grace_period: 30s
 
-    environment:
-      - TZ=Asia/Jakarta
-      # UID/GID mapping — sesuaikan dengan host user yang owns volume
-      # - HERMES_UID=1000
-      # - HERMES_GID=1000
+    # Do not use "sleep infinity" here. v0.18.2 recognizes gateway run and
+    # hands the gateway lifecycle to s6-overlay supervision.
+    command: ["gateway", "run"]
 
-    # ports:
-      # Dashboard web UI (uncomment jika perlu akses dari host)
-      # PERINGATAN: Dashboard menyimpan API keys — jangan expose ke public
-      # tanpa auth. Gunakan SSH tunnel atau reverse proxy.
-      # - "3000:3000"
-      #
-      # Gateway API server (uncomment jika perlu)
-      # - "8080:8080"
+    ports:
+      - "8642:8642" # Optional API server; requires API_SERVER_ENABLED=true
+      - "9119:9119" # Optional dashboard; requires HERMES_DASHBOARD=1 + auth
+
+    # Playwright/browser tools need more than Docker's default /dev/shm size.
+    shm_size: "1gb"
 
     volumes:
       - hermes-data:/opt/data
+
+    environment:
+      TZ: ${TZ:-Asia/Jakarta}
+      HERMES_UID: ${HERMES_UID:-10000}
+      HERMES_GID: ${HERMES_GID:-10000}
+
+      GC_PROVIDER_ENABLED: ${GC_PROVIDER_ENABLED:-1}
+      GC_PROVIDER_PACKAGE: ${GC_PROVIDER_PACKAGE:-gc-provider@0.1.30}
+      GC_PROVIDER_FORCE_INSTALL: ${GC_PROVIDER_FORCE_INSTALL:-0}
+      GC_PROVIDER_INSTALL_TIMEOUT: ${GC_PROVIDER_INSTALL_TIMEOUT:-180s}
+      GROWTHCIRCLE_API_KEY: ${GROWTHCIRCLE_API_KEY:-}
+
+      HERMES_DASHBOARD: ${HERMES_DASHBOARD:-0}
+      HERMES_DASHBOARD_HOST: 0.0.0.0
+      HERMES_DASHBOARD_PORT: 9119
+      HERMES_DASHBOARD_BASIC_AUTH_USERNAME: ${HERMES_DASHBOARD_BASIC_AUTH_USERNAME:-}
+      HERMES_DASHBOARD_BASIC_AUTH_PASSWORD: ${HERMES_DASHBOARD_BASIC_AUTH_PASSWORD:-}
+      HERMES_DASHBOARD_BASIC_AUTH_SECRET: ${HERMES_DASHBOARD_BASIC_AUTH_SECRET:-}
+
+      API_SERVER_ENABLED: ${API_SERVER_ENABLED:-false}
+      API_SERVER_HOST: 0.0.0.0
+      API_SERVER_PORT: 8642
+      API_SERVER_KEY: ${API_SERVER_KEY:-}
+      API_SERVER_CORS_ORIGINS: ${API_SERVER_CORS_ORIGINS:-}
 
 volumes:
   hermes-data:
