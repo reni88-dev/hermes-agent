@@ -1,9 +1,65 @@
 #!/command/with-contenv sh
 # shellcheck shell=sh
-# s6-overlay cont-init hook for the optional gc-provider plugin.
+# s6-overlay cont-init hook:
+#   1. Ensures /etc/machine-id exists (required by dbus/Hermes for stable identity).
+#   2. Installs the optional gc-provider plugin.
 # This file is intentionally not used as Docker ENTRYPOINT.
 
 set -u
+
+# ---------------------------------------------------------------------------
+# 1. machine-id – must run as root before privilege-drop to the hermes user.
+# ---------------------------------------------------------------------------
+# Three-tier priority to give a stable identity across EasyPanel re-deploys:
+#
+#   Tier 1 – Host bind-mount  : /etc/machine-id mounted :ro from the host
+#             → best option on plain Docker/VPS; already populated, skip all.
+#
+#   Tier 2 – Persistent volume: /opt/data/.machine-id saved on first boot
+#             → restored on every subsequent re-deploy; survives image rebuild.
+#
+#   Tier 3 – Generate new ID  : first-ever boot with no mount and no saved ID
+#             → create a fresh 32-hex ID, write it to /opt/data/.machine-id
+#               for Tier 2 to pick up from now on.
+
+MACHINE_ID_STORE="${HERMES_HOME:-/opt/data}/.machine-id"
+
+if [ -s /etc/machine-id ]; then
+    # Tier 1 – already populated (host mount or prior layer).
+    echo "[cont-init] machine-id (host/layer): $(cat /etc/machine-id)"
+
+    # Back up to volume so it survives future re-deploys even without the mount.
+    if [ ! -f "$MACHINE_ID_STORE" ]; then
+        cp /etc/machine-id "$MACHINE_ID_STORE"
+        echo "[cont-init] machine-id saved to volume: $MACHINE_ID_STORE"
+    fi
+
+elif [ -s "$MACHINE_ID_STORE" ]; then
+    # Tier 2 – restore from persistent volume (EasyPanel re-deploy path).
+    echo "[cont-init] Restoring machine-id from volume: $MACHINE_ID_STORE"
+    cp "$MACHINE_ID_STORE" /etc/machine-id
+    chmod 444 /etc/machine-id
+    echo "[cont-init] machine-id (restored): $(cat /etc/machine-id)"
+
+else
+    # Tier 3 – first boot with no mount and no saved ID; generate a fresh one.
+    echo "[cont-init] No machine-id found – generating a new stable ID."
+    if command -v dbus-uuidgen >/dev/null 2>&1; then
+        dbus-uuidgen --ensure=/etc/machine-id
+    else
+        # Strip hyphens to match the 32-hex-char machine-id format.
+        tr -d '-' < /proc/sys/kernel/random/uuid > /etc/machine-id
+    fi
+    chmod 444 /etc/machine-id
+
+    # Persist to volume so Tier 2 kicks in on all future re-deploys.
+    cp /etc/machine-id "$MACHINE_ID_STORE"
+    echo "[cont-init] machine-id (new): $(cat /etc/machine-id) – saved to $MACHINE_ID_STORE"
+fi
+
+# ---------------------------------------------------------------------------
+# 2. gc-provider plugin (optional)
+# ---------------------------------------------------------------------------
 
 case "${GC_PROVIDER_ENABLED:-1}" in
     1|true|TRUE|True|yes|YES|Yes) ;;

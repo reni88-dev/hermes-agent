@@ -26,6 +26,10 @@ services:
 
     volumes:
       - hermes-data:/opt/data
+      # Provide a stable machine identity required by dbus/Hermes.
+      # If the host mount is unavailable (e.g. EasyPanel restricts bind-mounts),
+      # the entrypoint.sh cont-init hook generates the ID automatically as root.
+      - /etc/machine-id:/etc/machine-id:ro
 
     environment:
       TZ: ${TZ:-Asia/Jakarta}
