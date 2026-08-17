@@ -119,4 +119,14 @@ else
     echo "[cont-init] WARNING: gc-provider installation failed or timed out; Hermes will continue without it." >&2
 fi
 
+# ---------------------------------------------------------------------------
+# 3. freebuff coding agent – verify availability
+# ---------------------------------------------------------------------------
+
+if command -v freebuff >/dev/null 2>&1; then
+    echo "[cont-init] freebuff coding agent is available: $(freebuff --version 2>/dev/null || echo 'version unknown')"
+else
+    echo "[cont-init] WARNING: freebuff is not installed; coding agent unavailable." >&2
+fi
+
 exit 0

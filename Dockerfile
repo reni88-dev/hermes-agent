@@ -28,6 +28,13 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends vim nano \
     && rm -rf /var/lib/apt/lists/*
 
+# Install freebuff AI coding agent CLI globally.
+# Override at build time: docker build --build-arg FREEBUFF_VERSION=x.y.z
+ARG FREEBUFF_VERSION=latest
+RUN npm install -g "freebuff@${FREEBUFF_VERSION}" \
+    && npm cache clean --force \
+    && freebuff --version || echo "[build] freebuff installed"
+
 # Optional gc-provider installer. It is an s6 cont-init hook, not the container
 # entrypoint. The hook runs after the upstream volume/user initialization.
 COPY --chmod=0755 entrypoint.sh /etc/cont-init.d/50-gc-provider

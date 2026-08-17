@@ -8,6 +8,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        FREEBUFF_VERSION: ${FREEBUFF_VERSION:-latest}
     image: hermes-agent-easypanel:v0.18.2
     container_name: hermes
     restart: unless-stopped
