@@ -30,7 +30,7 @@ RUN apt-get update \
 
 # Install freebuff AI coding agent CLI globally.
 # Override at build time: docker build --build-arg FREEBUFF_VERSION=x.y.z
-ARG FREEBUFF_VERSION=latest
+ARG FREEBUFF_VERSION=0.0.149
 RUN npm install -g "freebuff@${FREEBUFF_VERSION}" \
     && npm cache clean --force \
     && freebuff --version || echo "[build] freebuff installed"
