@@ -61,70 +61,88 @@ fi
 # 2. gc-provider plugin (optional)
 # ---------------------------------------------------------------------------
 
-case "${GC_PROVIDER_ENABLED:-1}" in
-    1|true|TRUE|True|yes|YES|Yes) ;;
-    *)
-        echo "[cont-init] gc-provider installation disabled (GC_PROVIDER_ENABLED=${GC_PROVIDER_ENABLED:-0})."
-        exit 0
-        ;;
-esac
-
-if ! command -v npx >/dev/null 2>&1; then
-    echo "[cont-init] WARNING: npx is unavailable; skipping gc-provider installation." >&2
-    exit 0
-fi
-
 hermes_home="${HERMES_HOME:-/opt/data}"
-plugin_dir="${hermes_home}/plugins/model-providers/growthcircle"
-npm_cache="${hermes_home}/.cache/npm"
-gc_package="${GC_PROVIDER_PACKAGE:-gc-provider@0.1.30}"
-install_timeout="${GC_PROVIDER_INSTALL_TIMEOUT:-180s}"
-force_install=0
 
-case "${GC_PROVIDER_FORCE_INSTALL:-0}" in
-    1|true|TRUE|True|yes|YES|Yes) force_install=1 ;;
-esac
+run_gc_provider_installer() {
+    case "${GC_PROVIDER_ENABLED:-1}" in
+        1|true|TRUE|True|yes|YES|Yes) ;;
+        *)
+            echo "[cont-init] gc-provider installation disabled (GC_PROVIDER_ENABLED=${GC_PROVIDER_ENABLED:-0})."
+            return 0
+            ;;
+    esac
 
-# Avoid a network request and the installer's backup creation on every restart.
-# Set GC_PROVIDER_FORCE_INSTALL=1 for one deployment to refresh the plugin.
-if [ "$force_install" -eq 0 ] && [ -f "${plugin_dir}/plugin.yaml" ]; then
-    echo "[cont-init] gc-provider is already installed; skipping."
-    exit 0
-fi
+    if ! command -v npx >/dev/null 2>&1; then
+        echo "[cont-init] WARNING: npx is unavailable; skipping gc-provider installation." >&2
+        return 0
+    fi
 
-# stage2-hook has already remapped/chowned the hermes user before this 50-* hook.
-# Keep npm cache and plugin-created files owned by that non-root runtime user.
-if ! install -d -o hermes -g hermes "$npm_cache"; then
-    echo "[cont-init] WARNING: cannot prepare npm cache; skipping gc-provider installation." >&2
-    exit 0
-fi
+    plugin_dir="${hermes_home}/plugins/model-providers/growthcircle"
+    npm_cache="${hermes_home}/.cache/npm"
+    gc_package="${GC_PROVIDER_PACKAGE:-gc-provider@0.1.30}"
+    install_timeout="${GC_PROVIDER_INSTALL_TIMEOUT:-180s}"
+    force_install=0
 
-echo "[cont-init] Installing ${gc_package} for Hermes Agent..."
-set -- s6-setuidgid hermes env \
-    HOME="$hermes_home" \
-    HERMES_HOME="$hermes_home" \
-    npm_config_cache="$npm_cache" \
-    npx --yes "$gc_package" gc-provider-install-hermes
+    case "${GC_PROVIDER_FORCE_INSTALL:-0}" in
+        1|true|TRUE|True|yes|YES|Yes) force_install=1 ;;
+    esac
 
-install_ok=0
-if command -v timeout >/dev/null 2>&1; then
-    timeout "$install_timeout" "$@" && install_ok=1
-else
-    "$@" && install_ok=1
-fi
+    # Avoid a network request and the installer's backup creation on every restart.
+    # Set GC_PROVIDER_FORCE_INSTALL=1 for one deployment to refresh the plugin.
+    if [ "$force_install" -eq 0 ] && [ -f "${plugin_dir}/plugin.yaml" ]; then
+        echo "[cont-init] gc-provider is already installed; skipping."
+        return 0
+    fi
 
-if [ "$install_ok" -eq 1 ]; then
-    echo "[cont-init] gc-provider plugin installed successfully."
-else
-    echo "[cont-init] WARNING: gc-provider installation failed or timed out; Hermes will continue without it." >&2
-fi
+    # stage2-hook has already remapped/chowned the hermes user before this 50-* hook.
+    # Keep npm cache and plugin-created files owned by that non-root runtime user.
+    if ! install -d -o hermes -g hermes "$npm_cache"; then
+        echo "[cont-init] WARNING: cannot prepare npm cache; skipping gc-provider installation." >&2
+        return 0
+    fi
+
+    echo "[cont-init] Installing ${gc_package} for Hermes Agent..."
+    set -- s6-setuidgid hermes env \
+        HOME="$hermes_home" \
+        HERMES_HOME="$hermes_home" \
+        npm_config_cache="$npm_cache" \
+        npx --yes "$gc_package" gc-provider-install-hermes
+
+    install_ok=0
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$install_timeout" "$@" && install_ok=1
+    else
+        "$@" && install_ok=1
+    fi
+
+    if [ "$install_ok" -eq 1 ]; then
+        echo "[cont-init] gc-provider plugin installed successfully."
+    else
+        echo "[cont-init] WARNING: gc-provider installation failed or timed out; Hermes will continue without it." >&2
+    fi
+}
+
+run_gc_provider_installer
 
 # ---------------------------------------------------------------------------
-# 3. freebuff coding agent – verify availability
+# 3. freebuff coding agent – verify availability & auto-sync binary version
 # ---------------------------------------------------------------------------
 
 if command -v freebuff >/dev/null 2>&1; then
-    echo "[cont-init] freebuff coding agent is available: $(freebuff --version 2>/dev/null || echo 'version unknown')"
+    npm_freebuff_ver="$(node -p "try { require('/usr/local/lib/node_modules/freebuff/package.json').version } catch(e) { '' }" 2>/dev/null || true)"
+    current_bin_ver="$(s6-setuidgid hermes env HOME="${hermes_home}" freebuff --version 2>/dev/null || echo '')"
+
+    # Jika versi binary di persistent volume tidak cocok dengan npm wrapper di image, bersihkan cache
+    if [ -n "$npm_freebuff_ver" ] && [ -n "$current_bin_ver" ] && [ "$npm_freebuff_ver" != "$current_bin_ver" ]; then
+        echo "[cont-init] Freebuff version mismatch detected (npm wrapper: $npm_freebuff_ver vs runtime binary: $current_bin_ver). Syncing binary..."
+        rm -rf "${hermes_home}/home/.config/manicode/freebuff" \
+               "${hermes_home}/.config/manicode/freebuff" \
+               "/root/.config/manicode/freebuff"
+        # Trigger download binary versi yang sesuai sebagai user hermes
+        s6-setuidgid hermes env HOME="${hermes_home}" freebuff --version >/dev/null 2>&1 || true
+    fi
+
+    echo "[cont-init] freebuff coding agent is available: $(s6-setuidgid hermes env HOME="${hermes_home}" freebuff --version 2>/dev/null || echo 'version unknown')"
 else
     echo "[cont-init] WARNING: freebuff is not installed; coding agent unavailable." >&2
 fi
